@@ -43,7 +43,7 @@ export function parseSave(raw: string): GameState | null {
       Array.isArray(o.items) && o.items.length > 0 && o.items.length <= 32 &&
       o.items.every((b: any) => box(b) && b.qty === CONFIG.caseSize) &&
       o.cost === Math.round(o.items.reduce((sum: number, b: any) => sum + PRODUCT[b.product].wholesale * CONFIG.caseSize, 0) * 100) / 100
-    ))) return null;
+    )) return null;
     if (!record(d.prices) || !Object.entries(d.prices).every(([id, v]) => !!PRODUCT[id] && num(v) && v >= PRODUCT[id].wholesale && v <= PRODUCT[id].price * 2)) return null;
     if (!record(d.upgrades) || !Object.entries(d.upgrades).every(([id, v]) => id in upgradeMax && integer(v, 0, upgradeMax[id]))) return null;
     const warehouseCapacity = [12, 20, 32][d.upgrades.warehouse ?? 0];
