@@ -44,7 +44,7 @@ export function parseSave(raw: string): GameState | null {
       o.items.every((b: any) => box(b) && b.qty === CONFIG.caseSize) &&
       o.cost === Math.round(o.items.reduce((sum: number, b: any) => sum + PRODUCT[b.product].wholesale * CONFIG.caseSize, 0) * 100) / 100
     )) return null;
-    if (!record(d.prices) || !Object.entries(d.prices).every(([id, v]) => !!PRODUCT[id] && num(v) && v >= PRODUCT[id].wholesale && v <= PRODUCT[id].price * 2)) return null;
+    if (!record(d.prices) || !Object.entries(d.prices).every(([id, v]) => !!PRODUCT[id] && num(v) && (v as number) >= PRODUCT[id].wholesale && (v as number) <= PRODUCT[id].price * 2)) return null;
     if (!record(d.upgrades) || !Object.entries(d.upgrades).every(([id, v]) => id in upgradeMax && integer(v, 0, upgradeMax[id]))) return null;
     const warehouseCapacity = [12, 20, 32][d.upgrades.warehouse ?? 0];
     const pending = d.orders.reduce((sum: number, o: any) => sum + o.items.length, 0);
@@ -77,7 +77,7 @@ export function loadSettings(): Settings {
     const d = JSON.parse(read(SETTINGS) ?? '{}');
     if (!record(d)) return fallback;
     const volume = (v: unknown, otherwise: number) => num(v) ? Math.max(0, Math.min(1, v)) : otherwise;
-    const sensitivity = num(d.sensitivity) ? Math.max(0.3, Math.min(2.5, d.sensitivity)) : fallback.sensitivity;
+    const sensitivity = num(d.sensitivity) ? Math.max(0.3, Math.min(2.5, d.sensitivity as number)) : fallback.sensitivity;
     const quality = d.quality === 'low' || d.quality === 'medium' || d.quality === 'high' ? d.quality : fallback.quality;
     return { sfx: volume(d.sfx, fallback.sfx), music: volume(d.music, fallback.music), sensitivity, quality };
   } catch { return fallback; }
