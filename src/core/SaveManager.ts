@@ -59,8 +59,13 @@ export function parseSave(raw: string): GameState | null {
     if (roles.some((r) => d.staff[r] > 0) && !(d.upgrades.hiring > 0)) return null;
     if (!record(d.stats) || !['revenue', 'cogs', 'purchases', 'served', 'lost', 'restocked', 'cleaned'].every((k) => num(d.stats[k]) && d.stats[k] >= 0) || !record(d.stats.sold) || !Object.entries(d.stats.sold).every(([id, v]) => !!PRODUCT[id] && integer(v, 0, 1_000_000_000))) return null;
     if (!Array.isArray(d.objectives) || d.objectives.length > 6 || !d.objectives.every((o: any) => record(o) && ['serve', 'revenue', 'restock', 'clean', 'happy', 'sell'].includes(o.type) && integer(o.target, 1, 1_000_000) && num(o.reward) && o.reward >= 0 && o.reward <= 1_000_000 && typeof o.done === 'boolean' && (o.type === 'sell' ? (typeof o.product === 'string' && !!PRODUCT[o.product]) : o.product === undefined || (typeof o.product === 'string' && !!PRODUCT[o.product])))) return null;
+    // Town shops: absent in old saves (migrate to none), validated when present.
+    if (d.town !== undefined && (!Array.isArray(d.town) || d.town.length > 50 ||
+      !d.town.every((v: unknown) => integer(v, 1, 100)))) return null;
+    if (d.stats.town !== undefined && (!num(d.stats.town) || d.stats.town < 0)) return null;
     return {
       ...base, ...d,
+      town: d.town ? [...d.town] : [],
       prices: { ...base.prices, ...d.prices },
       staff: { ...base.staff, ...d.staff },
       stats: { ...base.stats, ...d.stats, sold: { ...d.stats.sold } },

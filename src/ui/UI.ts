@@ -8,6 +8,7 @@ import { caseCost } from '../systems/DeliverySystem';
 import { nextCost, missingRequirement, staffLimit } from '../systems/UpgradeSystem';
 import { dailyWages, dailyRent } from '../systems/EconomySystem';
 import { objectiveText, progressOf, CHALLENGES } from '../systems/ProgressionSystem';
+import { nextShopCost, shopIncomePerDay, shopUpgradeCost, townIncomePerDay, townShopName } from '../systems/TownSystem';
 
 const $ = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
 const HINTS = [
@@ -16,9 +17,10 @@ const HINTS = [
   'Open the store at the sign beside the front door.',
   'When a shopper reaches the checkout, stand at the counter and serve them.',
   'Order more stock at the ORDERS desk before you run out.',
+  'Hire a cashier in Staff (H) — cheap early, but slow. Train them later.',
 ];
 const STAFF: [Role, string, string][] = [
-  ['cashier', '🧾', 'Scans and takes payment (one per counter)'],
+  ['cashier', '🧾', 'Scans and takes payment — slow at first, train to speed up'],
   ['stocker', '📦', 'Carries boxes and refills low shelves'],
   ['cleaner', '🧹', 'Mops up spills'],
   ['manager', '📋', 'Re-orders low stock and keeps shoppers patient'],
@@ -76,6 +78,8 @@ export class UI {
       case 'price': { const [id, d] = arg.split(':'); g.setPrice(id, Number(d)); break; }
       case 'upgrade': g.upgrade(arg); break;
       case 'hire': g.hireStaff(arg as Role); break;
+      case 'buy-shop': g.buyShop(); break;
+      case 'upgrade-shop': g.upgradeShop(Number(arg)); break;
       case 'fire': g.fireStaff(arg as Role); break;
       case 'scan': g.scanNext(); break;
       case 'change': g.giveChange(Number(arg)); break;
@@ -103,7 +107,8 @@ export class UI {
           ${g.challenge ? '' : `<button data-act="open" data-arg="order">🚚<span>Order <kbd>O</kbd></span></button>
           <button data-act="open" data-arg="inventory">📋<span>Stock <kbd>I</kbd></span></button>
           <button data-act="open" data-arg="upgrades">⬆️<span>Upgrades <kbd>U</kbd></span></button>
-          <button data-act="open" data-arg="staff">🧑‍💼<span>Staff <kbd>H</kbd></span></button>`}
+          <button data-act="open" data-arg="staff">🧑‍💼<span>Staff <kbd>H</kbd></span></button>
+          <button data-act="open" data-arg="town">🏘️<span>Town <kbd>T</kbd></span></button>`}
           <button data-act="open" data-arg="pause">⏸️<span>Pause <kbd>Esc</kbd></span></button>
         </nav>
         <div id="touch"><button id="touch-use">✋<br>USE</button>
@@ -132,6 +137,7 @@ export class UI {
     this.set(q('side'), c
       ? `<h4>${c.name}</h4><div>${c.metric(s)} / ${c.target} ${c.unit}</div><div>⏱️ ${Math.max(0, Math.ceil(c.left))}s</div>`
       : `<h4>Today</h4>${s.objectives.map((o) => `<div class="${o.done ? 'done' : ''}">${o.done ? '✅' : '⬜'} ${objectiveText(o)} <small>${o.done ? '' : `${Math.min(o.target, progressOf(s, o))}/${o.target} · $${o.reward}`}</small></div>`).join('')}
+         <div>🏘️ <b>${1 + s.town.length} shop${s.town.length ? 's' : ''}</b> in town${s.town.length ? ` · +$${townIncomePerDay(s)}/day` : ''}</div>
          ${s.open ? '' : '<button data-act="open-store" class="primary">🛎️ Open store</button>'}`);
     const carry = s.carried ? `<div class="carry">Carrying ${PRODUCT[s.carried.product].icon} ${PRODUCT[s.carried.product].name} × ${s.carried.qty} <button data-act="putback">Put back${g.input.touch ? '' : ' (Q)'}</button></div>` : '';
     this.set(q('prompt'), (g.target ? `<div>${g.input.touch ? '✋' : '<kbd>E</kbd>'} ${g.target.label}</div>` : '') + carry);
@@ -169,8 +175,8 @@ export class UI {
         <button class="big" data-act="open" data-arg="settings">⚙️ Settings</button><button class="big" data-act="open" data-arg="howto">❓ How to play</button>
         <button class="big" data-act="menu">🏠 Main menu</button></div>`;
       case 'howto': return `<div class="panel"><h2>How to play</h2>
-        <ol><li>Pick up boxes in the stock room.</li><li>Stock shelves (hold to keep placing).</li><li>Open the store.</li><li>Serve shoppers at the checkout: scan, then take payment.</li><li>Order stock, buy upgrades, hire staff. Rent and wages are due at closing time.</li></ol>
-        <p><b>Keyboard:</b> WASD move · mouse look (click to capture, or drag) · E / click use · Shift sprint · Q put box back · O order · I stock & prices · U upgrades · H staff · Esc pause</p>
+        <ol><li>Pick up boxes in the stock room.</li><li>Stock shelves (hold to keep placing).</li><li>Open the store.</li><li>Serve shoppers at the checkout: scan, then take payment.</li><li>Order stock, buy upgrades, hire staff. Rent and wages are due at closing time.</li><li>Grow forever: open more shops in Town (T) — they earn money every day while your store is open.</li></ol>
+        <p><b>Keyboard:</b> WASD move · mouse look (click to capture, or drag) · E / click use · Shift sprint · Q put box back · O order · I stock & prices · U upgrades · H staff · T town shops · Esc pause</p>
         <p><b>Touch:</b> left side joystick · drag right side to look · USE button · 🏃 toggles running</p>
         <button class="primary" data-act="back">Got it</button></div>`;
       case 'settings': {
@@ -200,15 +206,31 @@ export class UI {
         return `<div class="item"><span>${u.icon} <b>${u.name}</b>${u.costs.length > 1 ? ` <i>${Inv.lvl(s, u.id)}/${u.costs.length}</i>` : ''}<small>${u.desc}${req ? `<br><em>Needs ${UPGRADE[req].name}</em>` : ''}</small></span>
           ${cost === null ? '<b class="done">✔ Owned</b>' : `<button class="primary" data-act="upgrade" data-arg="${u.id}" ${req || s.money < cost ? 'disabled' : ''}>$${cost}</button>`}</div>`;
       }).join('')}</div></div>`;
-      case 'staff': return `<div class="panel wide">${head('🧑‍💼 Staff')}<p>${Inv.lvl(s, 'hiring') ? `Wages ${$(dailyWages(s))} + rent ${$(dailyRent(s))} + utilities ${$(CONFIG.utilities)} per day. Hiring costs one day's wage now.` : 'Buy the “Employee hiring” upgrade to recruit staff.'}</p>
+      case 'staff': return `<div class="panel wide">${head('🧑‍💼 Staff')}<p>${Inv.lvl(s, 'hiring') ? `Wages ${$(dailyWages(s))} + rent ${$(dailyRent(s))} + utilities ${$(CONFIG.utilities)} per day. Hiring costs one day's wage now.` : 'Employee hiring is only $60 in Upgrades — hire a cashier on day 1. They work slowly at first; Cashier training speeds them up.'}</p>
         <div class="list">${STAFF.map(([r, icon, desc]) => `<div class="item"><span>${icon} <b>${r[0].toUpperCase() + r.slice(1)}</b> <i>${s.staff[r]}/${staffLimit(s, r)}</i><small>${desc} · $${WAGES[r]}/day</small></span>
           <span class="row"><button class="primary" data-act="hire" data-arg="${r}" ${!Inv.lvl(s, 'hiring') || s.staff[r] >= staffLimit(s, r) || s.money < WAGES[r] ? 'disabled' : ''}>Hire</button><button data-act="fire" data-arg="${r}" ${s.staff[r] ? '' : 'disabled'}>Let go</button></span></div>`).join('')}</div></div>`;
+      case 'town': {
+        const next = nextShopCost(s);
+        return `<div class="panel wide">${head('🏘️ Your town shops')}
+        <p>Grow forever: extra shops run themselves and pay you every day while your main store is open. Upgrade them to earn more, then open the next one.</p>
+        <p><b>${1 + s.town.length} shops</b> in town · town income <b>+$${townIncomePerDay(s)}/day</b></p>
+        <div class="list">
+          <div class="item"><span>🏪 <b>Shop 1 · Main store</b><small>You run this one yourself · revenue today ${$(s.stats.revenue)}</small></span><b class="done">✔ Yours</b></div>
+          ${s.town.map((level, i) => {
+            const cost = shopUpgradeCost(s, i);
+            return `<div class="item"><span>🏬 <b>${townShopName(i)}</b> <i>Lv ${level}</i><small>Earns $${shopIncomePerDay(level)}/day${cost === null ? '' : ` · next level $${shopIncomePerDay(level + 1)}/day`}</small></span>
+            ${cost === null ? '<b class="done">✔ Max</b>' : `<button class="primary" data-act="upgrade-shop" data-arg="${i}" ${s.money < cost ? 'disabled' : ''}>Upgrade $${cost}</button>`}</div>`;
+          }).join('')}
+          ${next === null ? '' : `<div class="item"><span>🏗️ <b>${townShopName(s.town.length)}</b><small>New shop in town · earns $${shopIncomePerDay(1)}/day, upgradeable forever</small></span>
+            <button class="primary" data-act="buy-shop" ${s.money < next ? 'disabled' : ''}>Open $${next}</button></div>`}
+        </div></div>`;
+      }
       case 'report': {
         const r = g.report!;
         const line = (k: string, v: string) => `<tr><td>${k}</td><td>${v}</td></tr>`;
         return `<div class="panel"><h2>Day ${r.day} report</h2><table>
           ${line('Revenue', $(r.revenue))}${line('Cost of goods sold', $(-r.cogs))}${line('Gross profit', $(r.gross))}
-          ${line('Rent', $(-r.rent))}${line('Utilities', $(-r.utilities))}${line('Wages', $(-r.wages))}${line('<b>Net profit</b>', `<b>${$(r.net)}</b>`)}
+          ${line('Rent', $(-r.rent))}${line('Utilities', $(-r.utilities))}${line('Wages', $(-r.wages))}${r.townIncome ? line('Town shops income', $(r.townIncome)) : ''}${line('<b>Net profit</b>', `<b>${$(r.net)}</b>`)}
           ${line('Stock purchased today', $(r.purchases))}${line('Customers served', String(r.served))}${line('Left unhappy', String(r.lost))}${line('<b>Balance</b>', `<b>${$(r.balance)}</b>`)}</table>
           <button class="primary big" data-act="next-day">Start day ${s.day}</button><button data-act="open" data-arg="upgrades">Visit upgrades</button></div>`;
       }

@@ -12,5 +12,5 @@ export const CONFIG = {
   playerSprint: 5.8,
   reach: 2.7,
 };
-export const WAGES = { cashier: 30, stocker: 28, cleaner: 15, manager: 40 };
+export const WAGES = { cashier: 18, stocker: 28, cleaner: 15, manager: 40 };
 export type Role = keyof typeof WAGES;

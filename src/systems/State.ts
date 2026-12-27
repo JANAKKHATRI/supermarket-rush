@@ -5,7 +5,7 @@ export interface Box { product: string; qty: number }
 export interface Shelf { product: string | null; stock: number }
 export interface Order { items: Box[]; eta: number; cost: number }
 export interface DayStats {
-  revenue: number; cogs: number; purchases: number; served: number; lost: number;
+  revenue: number; cogs: number; purchases: number; served: number; lost: number; town: number;
   restocked: number; cleaned: number; sold: Record<string, number>;
 }
 export interface Objective { type: 'serve' | 'revenue' | 'restock' | 'clean' | 'happy' | 'sell'; target: number; reward: number; product?: string; done: boolean }
@@ -19,12 +19,13 @@ export interface GameState {
   staff: Record<Role, number>;
   stats: DayStats;
   objectives: Objective[];
+  town: number[];   // levels of extra self-running shops in town (main shop is Shop 1)
   ledger: { received: number; sold: number };   // used to verify no stock is created or lost
   tutorial: number;
 }
 
 export const money2 = (n: number) => Math.round(n * 100) / 100;
-export const emptyStats = (): DayStats => ({ revenue: 0, cogs: 0, purchases: 0, served: 0, lost: 0, restocked: 0, cleaned: 0, sold: {} });
+export const emptyStats = (): DayStats => ({ revenue: 0, cogs: 0, purchases: 0, served: 0, lost: 0, town: 0, restocked: 0, cleaned: 0, sold: {} });
 
 export function newState(): GameState {
   const shelves: Shelf[] = Array.from({ length: 20 }, () => ({ product: null, stock: 0 }));
@@ -39,7 +40,7 @@ export function newState(): GameState {
     shelves, boxes, carried: null, orders: [],
     prices: Object.fromEntries(PRODUCTS.map((p) => [p.id, p.price])),
     upgrades: {}, staff: { cashier: 0, stocker: 0, cleaner: 0, manager: 0 },
-    stats: emptyStats(), objectives: [],
+    stats: emptyStats(), objectives: [], town: [],
     ledger: { received: 32 + 8 * CONFIG.caseSize, sold: 0 },
     tutorial: 0,
   };

@@ -17,6 +17,10 @@ export function buyUpgrade(s: GameState, id: string): string | null {
   s.upgrades[id] = lvl(s, id) + 1;
   return null;
 }
+/** Seconds per item for a hired cashier: slow at first, faster with training. */
+export const cashierInterval = (s: GameState) =>
+  [2.6, 2.0, 1.5, 1.0][Math.min(3, lvl(s, 'cashiertraining'))] * (lvl(s, 'scanner') ? 0.8 : 1);
+
 export const staffLimit = (s: GameState, r: Role) => (r === 'cashier' ? 1 + lvl(s, 'counter2') : 1);
 
 /** Hiring costs one day of wages up front; wages are then paid at each day end. */

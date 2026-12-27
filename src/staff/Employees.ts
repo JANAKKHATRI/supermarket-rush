@@ -7,6 +7,7 @@ import { CONFIG } from '../data/GameConfig';
 import type { GameState, Box } from '../systems/State';
 import * as Inv from '../systems/InventorySystem';
 import { placeOrder, caseCost } from '../systems/DeliverySystem';
+import { cashierInterval } from '../systems/UpgradeSystem';
 
 export interface StaffHooks {
   cashierWork(counter: number): boolean;      // handle one item; false when nothing to do
@@ -54,7 +55,7 @@ export class Employees {
       const w = this.worker(key, 0x1f7a4d, cashierSpot(c));
       w.walker.body.group.rotation.y = Math.PI / 2;
       w.walker.body.animate(dt, false);
-      if ((w.timer -= dt) <= 0) w.timer = this.hooks.cashierWork(c) ? (Inv.lvl(s, 'scanner') ? 0.7 : 1.1) : 0.4;
+      if ((w.timer -= dt) <= 0) w.timer = this.hooks.cashierWork(c) ? cashierInterval(s) : 0.4;
     }
     if (s.staff.stocker) this.stocker(dt, s); else this.dismiss('stocker', s);
     if (s.staff.cleaner) this.cleaner(dt); else this.dismiss('cleaner', s);

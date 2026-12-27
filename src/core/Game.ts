@@ -7,6 +7,7 @@ import * as Inv from '../systems/InventorySystem';
 import { recordSale, closeDay, type DayReport } from '../systems/EconomySystem';
 import { placeOrder, tickDeliveries } from '../systems/DeliverySystem';
 import { buyUpgrade, hire, fire } from '../systems/UpgradeSystem';
+import { accrueTown, buyTownShop, upgradeTownShop, townShopName } from '../systems/TownSystem';
 import { dailyObjectives, claimObjectives, objectiveText, CHALLENGES, type Challenge } from '../systems/ProgressionSystem';
 import { startTransaction, scan, type Transaction } from '../systems/CheckoutSystem';
 import * as Save from './SaveManager';
@@ -23,7 +24,7 @@ import { Employees } from '../staff/Employees';
 import { UI } from '../ui/UI';
 import { Poki } from '../platform/Poki';
 
-export type Screen = 'menu' | 'play' | 'pause' | 'order' | 'inventory' | 'upgrades' | 'staff' | 'settings' | 'howto' | 'report' | 'over' | 'challenges' | 'result' | 'confirm';
+export type Screen = 'menu' | 'play' | 'pause' | 'order' | 'inventory' | 'upgrades' | 'staff' | 'town' | 'settings' | 'howto' | 'report' | 'over' | 'challenges' | 'result' | 'confirm';
 interface Target { x: number; y: number; z: number; label: string; act: () => void; repeat?: boolean }
 
 export class Game {
@@ -66,6 +67,7 @@ export class Game {
   private autoReduced = false;   // High was too slow on this device (not saved to settings)
   private detailIn = 0;
   private elapsed = 0;
+  private townBank = 0;   // fractional town-shop income not yet paid out
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.settings.quality !== 'low', powerPreference: 'high-performance' });
@@ -305,6 +307,11 @@ export class Game {
       if (this.challenge) this.challenge.left -= dt;
       else s.minute = Math.min(CONFIG.closeMinute + 120, s.minute + (dt * (CONFIG.closeMinute - CONFIG.openMinute)) / CONFIG.daySeconds);
     }
+    if (s.open && !this.challenge && s.town.length) {
+      const r = accrueTown(s, dt, this.townBank);
+      this.townBank = r.bank;
+      if (r.paid) this.ui.money(r.paid, '🏘️ Town shops');
+    }
     const accepting = s.open && (!!this.challenge || s.minute < CONFIG.closeMinute);
     this.customers.update(dt, s, accepting, this.walls, this.challenge?.id === 'rush' || this.challenge?.id === 'earner' || this.challenge?.id === 'profit' ? 0.45 : 1);
     this.staff.update(dt, s);
@@ -425,6 +432,8 @@ export class Game {
     this.state.open = true;
     this.audio.play('happy');
     this.ui.toast('🛎️ The store is open!', 'good');
+    if (!this.state.staff.cashier && !this.challenge)
+      this.ui.toast('🧾 Tip: hire a cashier early in Staff (H) — cheap, but slow at first', 'info');
   }
   private clean(i: number) {
     if (!this.world.litter[i]) return;
@@ -495,7 +504,7 @@ export class Game {
     let tx = this.staffTx[counter];
     if (!tx || tx.items !== c.basket) tx = this.staffTx[counter] = startTransaction(c.basket);
     c.state = 'paying';
-    if (tx.scanned < tx.items.length) { scan(this.state, tx); this.world.showBelt(counter, tx.items, tx.scanned); this.audio.play('beep'); }
+    if (tx.scanned < tx.items.length) { scan(this.state, tx, 1); this.world.showBelt(counter, tx.items, tx.scanned); this.audio.play('beep'); }
     else { this.staffTx[counter] = null; this.complete(c, tx); }
     return true;
   }
@@ -525,6 +534,22 @@ export class Game {
     this.ui.render();
   }
   fireStaff(r: Role) { fire(this.state, r); this.ui.render(); this.save(); }
+  buyShop() {
+    const err = buyTownShop(this.state);
+    if (err) { this.ui.toast(err, 'bad'); this.audio.play('error'); }
+    else {
+      this.audio.play('upgrade'); this.ui.celebrate();
+      this.ui.toast(`🏘️ ${townShopName(this.state.town.length - 1)} opened! It earns while your store is open`, 'good');
+      this.save();
+    }
+    this.ui.render();
+  }
+  upgradeShop(i: number) {
+    const err = upgradeTownShop(this.state, i);
+    if (err) { this.ui.toast(err, 'bad'); this.audio.play('error'); }
+    else { this.audio.play('upgrade'); this.ui.toast(`⬆️ ${townShopName(i)} is now level ${this.state.town[i]}`, 'good'); this.save(); }
+    this.ui.render();
+  }
   setPrice(id: string, delta: number) {
     const base = PRODUCT[id].price;
     this.state.prices[id] = money2(Math.max(PRODUCT[id].wholesale, Math.min(base * 2, this.state.prices[id] + delta)));
@@ -537,12 +562,12 @@ export class Game {
     if (code === 'Escape' || code === 'KeyP') {
       if (this.checkout) this.cancelCheckout();
       else if (this.screen === 'play') this.open('pause');
-      else if (['pause', 'order', 'inventory', 'upgrades', 'staff'].includes(this.screen)) void this.play();
+      else if (['pause', 'order', 'inventory', 'upgrades', 'staff', 'town'].includes(this.screen)) void this.play();
       else if (['settings', 'howto', 'confirm', 'challenges'].includes(this.screen)) this.open(this.back);
       return;
     }
     if (this.screen !== 'play') return;
-    const panels: Record<string, Screen> = { KeyO: 'order', KeyI: 'inventory', KeyU: 'upgrades', KeyH: 'staff' };
+    const panels: Record<string, Screen> = { KeyO: 'order', KeyI: 'inventory', KeyU: 'upgrades', KeyH: 'staff', KeyT: 'town' };
     if (panels[code] && !this.challenge) this.open(panels[code]);
     else if (code === 'KeyE' || code === 'Click' || (code === 'Space' && this.checkout)) this.interact();
     else if (code === 'KeyQ') this.putBack();
@@ -573,6 +598,7 @@ export class Game {
     if (s.tutorial === 2 && s.open) s.tutorial = 3;
     if (s.tutorial === 3 && (s.stats.served > 0 || s.day > 1)) s.tutorial = 4;
     if (s.tutorial === 4 && (s.stats.purchases > 0 || s.day > 2)) s.tutorial = 5;
+    if (s.tutorial === 5 && (s.staff.cashier > 0 || s.day > 4)) s.tutorial = 6;
   }
   get info() { return { fps: this.fps.value, calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }; }
 }

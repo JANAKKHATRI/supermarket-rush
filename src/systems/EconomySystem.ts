@@ -4,7 +4,7 @@ import { money2, type GameState } from './State';
 
 export interface DayReport {
   day: number; revenue: number; cogs: number; gross: number; rent: number; utilities: number; wages: number;
-  net: number; purchases: number; served: number; lost: number; balance: number; bankrupt: boolean;
+  net: number; purchases: number; served: number; lost: number; balance: number; bankrupt: boolean; townIncome: number;
 }
 
 export function spend(s: GameState, amount: number): boolean {
@@ -42,8 +42,8 @@ export function closeDay(s: GameState): DayReport {
   const stock = s.shelves.some((x) => x.stock > 0) || s.boxes.length > 0 || !!s.carried || s.orders.length > 0;
   return {
     day: s.day, revenue: s.stats.revenue, cogs: s.stats.cogs, gross, rent, utilities, wages,
-    net: money2(gross - rent - utilities - wages), purchases: s.stats.purchases,
+    net: money2(gross + s.stats.town - rent - utilities - wages), purchases: s.stats.purchases, townIncome: s.stats.town,
     served: s.stats.served, lost: s.stats.lost, balance: s.money,
-    bankrupt: s.money < CONFIG.bankruptAt || (!stock && s.money < 0.3 * CONFIG.caseSize),
+    bankrupt: s.money < CONFIG.bankruptAt || (!stock && !s.town.length && s.money < 0.3 * CONFIG.caseSize),
   };
 }

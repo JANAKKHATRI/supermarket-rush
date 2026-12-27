@@ -21,8 +21,8 @@ export function startTransaction(items: Item[]): Transaction {
   }
   return { items, scanned: 0, total, method, tendered, change, options };
 }
-export function scan(s: GameState, t: Transaction): number {
-  const n = Math.min(t.items.length - t.scanned, lvl(s, 'scanner') ? 2 : 1);
+export function scan(s: GameState, t: Transaction, max = lvl(s, 'scanner') ? 2 : 1): number {
+  const n = Math.min(t.items.length - t.scanned, max);
   t.scanned += n;
   return n;
 }
