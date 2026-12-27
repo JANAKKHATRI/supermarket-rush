@@ -334,7 +334,7 @@ export class Game {
         this.open('result');
       }
     } else if (s.open && s.minute >= CONFIG.closeMinute) {
-      if (s.minute >= CONFIG.closeMinute + 90) for (const c of [...this.customers.list]) if (c.basket.length) this.customers.abandon(s, c);
+      if (s.minute >= CONFIG.closeMinute + 90) { this.cancelCheckout(); this.staffTx = [null, null]; for (const c of [...this.customers.list]) if (c.basket.length) this.customers.abandon(s, c); }
       if (this.customers.list.every((c) => c.state === 'leaving')) this.endDay();
     }
     if ((this.autosaveIn -= dt) <= 0) { this.autosaveIn = 10; this.save(); }
@@ -347,6 +347,7 @@ export class Game {
     this.report = closeDay(s);
     if (this.report.bankrupt) {
       Save.clearSave();
+      this.staff.clear();
       this.active = false;
       this.screen = 'over';
       this.input.unlock(); Poki.stop(); this.ui.render();
@@ -447,7 +448,7 @@ export class Game {
   }
   scanNext() {
     const c = this.checkout;
-    if (!c || c.tx.scanned >= c.tx.items.length) return;
+    if (!c || c.customer.state !== 'paying' || c.tx.scanned >= c.tx.items.length) return;
     scan(this.state, c.tx);
     this.audio.play('beep');
     this.world.showBelt(c.counter, c.tx.items, c.tx.scanned);
@@ -455,7 +456,7 @@ export class Game {
   }
   giveChange(amount: number) {
     const c = this.checkout;
-    if (!c || c.tx.scanned < c.tx.items.length) return;
+    if (!c || c.customer.state !== 'paying' || c.tx.scanned < c.tx.items.length) return;
     if (c.tx.method === 'cash' && Math.abs(amount - c.tx.change) > 0.001) {
       c.wrong = true; c.customer.patience -= 6;
       this.state.rating = Math.max(1, this.state.rating - 0.03);

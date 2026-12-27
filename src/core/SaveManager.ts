@@ -32,7 +32,7 @@ export function parseSave(raw: string): GameState | null {
     if (!record(d) || d.version !== 1 || !['normal', 'challenge'].includes(d.mode)) return null;
     if (![d.money, d.rating, d.ledger?.received, d.ledger?.sold].every(num)) return null;
     if (d.money < -1_000_000 || d.money > 1_000_000_000 || d.rating < 0 || d.rating > 5) return null;
-    if (!integer(d.day, 1, 1_000_000) || !integer(d.minute, 0, 1440) || typeof d.open !== 'boolean' || !integer(d.tutorial, 0, 100)) return null;
+    if (!integer(d.day, 1, 1_000_000) || !num(d.minute) || d.minute < 0 || d.minute > 1440 || typeof d.open !== 'boolean' || !integer(d.tutorial, 0, 100)) return null;
     if (!integer(d.ledger.received, 0, 1_000_000_000) || !integer(d.ledger.sold, 0, d.ledger.received)) return null;
     if (!Array.isArray(d.shelves) || d.shelves.length !== 20) return null;
     if (!d.shelves.every((x: any) => record(x) && (x.product === null || (typeof x.product === 'string' && !!PRODUCT[x.product])) && num(x.stock) && x.stock >= 0 && x.stock <= 1_000_000 && (x.product !== null || x.stock === 0))) return null;
@@ -48,7 +48,8 @@ export function parseSave(raw: string): GameState | null {
     if (!record(d.upgrades) || !Object.entries(d.upgrades).every(([id, v]) => id in upgradeMax && integer(v, 0, upgradeMax[id]))) return null;
     const warehouseCapacity = [12, 20, 32][d.upgrades.warehouse ?? 0];
     const pending = d.orders.reduce((sum: number, o: any) => sum + o.items.length, 0);
-    if (d.boxes.length + (d.carried ? 1 : 0) + pending > warehouseCapacity) return null;
+    // Returned baskets / a stocker-held box can legitimately overflow the limit in a snapshot.
+    if (d.boxes.length + (d.carried ? 1 : 0) + pending > warehouseCapacity + 24) return null;
     // The ledger is an integrity check, not just a statistic: saved stock must reconcile exactly.
     const physicalStock = d.shelves.reduce((sum: number, sh: any) => sum + sh.stock, 0) +
       d.boxes.reduce((sum: number, b: any) => sum + b.qty, 0) + (d.carried?.qty ?? 0);
@@ -57,7 +58,7 @@ export function parseSave(raw: string): GameState | null {
     if (!record(d.staff) || !roles.every((r) => integer(d.staff[r], 0, r === 'cashier' && (d.upgrades.counter2 ?? 0) > 0 ? 2 : 1))) return null;
     if (roles.some((r) => d.staff[r] > 0) && !(d.upgrades.hiring > 0)) return null;
     if (!record(d.stats) || !['revenue', 'cogs', 'purchases', 'served', 'lost', 'restocked', 'cleaned'].every((k) => num(d.stats[k]) && d.stats[k] >= 0) || !record(d.stats.sold) || !Object.entries(d.stats.sold).every(([id, v]) => !!PRODUCT[id] && integer(v, 0, 1_000_000_000))) return null;
-    if (!Array.isArray(d.objectives) || d.objectives.length > 6 || !d.objectives.every((o: any) => record(o) && ['serve', 'revenue', 'restock', 'clean', 'happy', 'sell'].includes(o.type) && integer(o.target, 1, 1_000_000) && num(o.reward) && o.reward >= 0 && o.reward <= 1_000_000 && typeof o.done === 'boolean' && (o.product === undefined || (typeof o.product === 'string' && !!PRODUCT[o.product])))) return null;
+    if (!Array.isArray(d.objectives) || d.objectives.length > 6 || !d.objectives.every((o: any) => record(o) && ['serve', 'revenue', 'restock', 'clean', 'happy', 'sell'].includes(o.type) && integer(o.target, 1, 1_000_000) && num(o.reward) && o.reward >= 0 && o.reward <= 1_000_000 && typeof o.done === 'boolean' && (o.type === 'sell' ? (typeof o.product === 'string' && !!PRODUCT[o.product]) : o.product === undefined || (typeof o.product === 'string' && !!PRODUCT[o.product])))) return null;
     return {
       ...base, ...d,
       prices: { ...base.prices, ...d.prices },
