@@ -76,7 +76,7 @@ export function loadSettings(): Settings {
   try {
     const d = JSON.parse(read(SETTINGS) ?? '{}');
     if (!record(d)) return fallback;
-    const volume = (v: unknown, otherwise: number) => num(v) ? Math.max(0, Math.min(1, v)) : otherwise;
+    const volume = (v: unknown, otherwise: number) => num(v) ? Math.max(0, Math.min(1, v as number)) : otherwise;
     const sensitivity = num(d.sensitivity) ? Math.max(0.3, Math.min(2.5, d.sensitivity as number)) : fallback.sensitivity;
     const quality = d.quality === 'low' || d.quality === 'medium' || d.quality === 'high' ? d.quality : fallback.quality;
     return { sfx: volume(d.sfx, fallback.sfx), music: volume(d.music, fallback.music), sensitivity, quality };
